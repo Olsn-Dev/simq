@@ -7,15 +7,23 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+
+// `std::time` panics in the browser; `web_time` is the same thing on the
+// desktop and the browser's clock on the web.
+use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
 use uuid::Uuid;
 
 use crate::blobs;
 use crate::config::{self, Config, Paths};
-use crate::github::{self, GithubConfig, GithubRemote, RemoteStatus, Transport};
+use crate::github::{self, GithubConfig, RemoteStatus};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::github::{GithubRemote, Transport};
 use crate::hlc::Clock;
 use crate::i18n::{self, is_en, t, Lang};
 use crate::model::{
@@ -24,6 +32,8 @@ use crate::model::{
 use crate::ops::{self, FolderError, NewAction, Op, ReadError};
 use crate::replay::{Outcome, State};
 use crate::store::{Seen, SeenState, Store, StoreError};
+#[cfg(target_arch = "wasm32")]
+use crate::web::transport::Transport;
 
 /// How many times we try to read a file that cannot be parsed.
 pub const MAX_ATTEMPTS: u32 = 20;
@@ -877,6 +887,9 @@ pub enum Source {
     TeamKey(String),
     /// Keep what is already configured (only the name changes).
     Keep,
+    /// A team key that has already been checked with GitHub (the web app
+    /// checks it asynchronously before passing it on).
+    Checked(GithubConfig),
 }
 
 pub enum Event {
@@ -900,6 +913,8 @@ pub struct Handle {
 impl Handle {
     pub fn send(&self, cmd: Cmd) {
         let _ = self.tx.send(cmd);
+        #[cfg(target_arch = "wasm32")]
+        self.after_send();
     }
 
     pub fn snapshot(&self) -> Arc<Snapshot> {
@@ -913,8 +928,127 @@ impl Drop for Handle {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The web app: no threads. The worker lives on the page's only thread and
+// carries out each command as soon as it is sent. A timer reads the (in
+// memory) folder every `SYNC_INTERVAL`, and the GitHub transport is an async
+// task that reports back through the same queue of commands.
+// ---------------------------------------------------------------------------
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static WORKER: std::cell::RefCell<Option<std::rc::Rc<std::cell::RefCell<Worker>>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Carries out the commands waiting in the queue. Does nothing if the worker
+/// is busy already (the commands are then taken by the running call).
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn pump() {
+    let Some(worker) = WORKER.with(|w| w.borrow().clone()) else {
+        return;
+    };
+    let Ok(mut worker) = worker.try_borrow_mut() else {
+        return;
+    };
+    let mut changed = false;
+    while let Ok(cmd) = worker.rx.try_recv() {
+        match cmd {
+            // The team key is checked with GitHub asynchronously first.
+            Cmd::Configure {
+                token,
+                display_name,
+                source: Source::TeamKey(key),
+            } => {
+                let tx = worker.tx.clone();
+                let events = worker.events.clone();
+                wasm_bindgen_futures::spawn_local(async move {
+                    let checked = match github::parse_team_key(&key) {
+                        Ok((repo, key)) => crate::web::github::check(&repo, &key)
+                            .await
+                            .map(|branch| GithubConfig {
+                                repo,
+                                token: key,
+                                branch,
+                            })
+                            .map_err(|e| e.text()),
+                        Err(e) => Err(e),
+                    };
+                    match checked {
+                        Ok(config) => {
+                            let _ = tx.send(Cmd::Configure {
+                                token,
+                                display_name,
+                                source: Source::Checked(config),
+                            });
+                        }
+                        Err(text) => {
+                            let _ = events.send(Event::ConfigureDone {
+                                token,
+                                result: Err(text),
+                            });
+                        }
+                    }
+                    pump();
+                });
+            }
+            cmd => worker.handle(cmd),
+        }
+        changed = true;
+    }
+    if worker.sync_due() {
+        worker.sync();
+        changed = true;
+    }
+    if changed {
+        worker.publish();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Handle {
+    /// Carries out the command at once (there is no background thread).
+    fn after_send(&self) {
+        pump();
+    }
+}
+
+/// Starts the worker in the web app. `notify` is called every time there is
+/// something new to show.
+#[cfg(target_arch = "wasm32")]
+pub fn spawn(
+    client: Client,
+    config: Config,
+    paths: Paths,
+    notify: Arc<dyn Fn() + Send + Sync>,
+) -> std::io::Result<Handle> {
+    let (tx, rx) = mpsc::channel();
+    let (event_tx, events) = mpsc::channel();
+    let shared = Arc::new(Mutex::new(Arc::new(client.snapshot())));
+    let mut worker = Worker {
+        client,
+        config,
+        paths,
+        tx: tx.clone(),
+        transport: None,
+        rx,
+        events: event_tx,
+        shared: Arc::clone(&shared),
+        notify,
+        last_sync: None,
+        background: Arc::new(AtomicBool::new(false)),
+    };
+    worker.start_transport();
+    worker.sync();
+    worker.publish();
+    WORKER.with(|w| *w.borrow_mut() = Some(std::rc::Rc::new(std::cell::RefCell::new(worker))));
+    crate::web::every(1000, pump);
+    Ok(Handle { tx, events, shared })
+}
+
 /// Starts the background thread. `notify` is called every time there is something
 /// new to show (the user interface uses it to repaint).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn spawn(
     client: Client,
     config: Config,
@@ -961,6 +1095,9 @@ struct Worker {
 }
 
 impl Worker {
+    /// The background thread: reads the folder every `SYNC_INTERVAL` and
+    /// carries out the user's commands as they come.
+    #[cfg(not(target_arch = "wasm32"))]
     fn run(mut self) {
         loop {
             let wait = match self.last_sync {
@@ -969,110 +1106,123 @@ impl Worker {
             };
             match self.rx.recv_timeout(wait) {
                 Err(RecvTimeoutError::Timeout) => self.sync(),
-                Ok(Cmd::SyncNow) => {
+                Ok(Cmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
+                Ok(cmd) => self.handle(cmd),
+            }
+            self.publish();
+        }
+    }
+
+    /// True when it is time to read the folder again.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    fn sync_due(&self) -> bool {
+        self.last_sync
+            .is_none_or(|at| at.elapsed() >= SYNC_INTERVAL)
+    }
+
+    fn handle(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::SyncNow => {
+                self.wake_transport();
+                self.sync();
+            }
+            Cmd::Remote { status, new_files } => {
+                // Reports from a transport that has been replaced are ignored.
+                let current = self.config.github.as_ref().map(|g| g.repo.as_str());
+                if current == Some(status.repo.as_str()) {
+                    self.client.set_remote(Some(status));
+                    if new_files {
+                        self.sync();
+                    }
+                }
+            }
+            Cmd::FocusSync => {
+                if self
+                    .last_sync
+                    .is_none_or(|at| at.elapsed() >= FOCUS_SYNC_MIN_GAP)
+                {
                     self.wake_transport();
                     self.sync();
                 }
-                Ok(Cmd::Remote { status, new_files }) => {
-                    // Reports from a transport that has been replaced are ignored.
-                    let current = self.config.github.as_ref().map(|g| g.repo.as_str());
-                    if current == Some(status.repo.as_str()) {
-                        self.client.set_remote(Some(status));
-                        if new_files {
-                            self.sync();
-                        }
-                    }
-                }
-                Ok(Cmd::FocusSync) => {
-                    if self
-                        .last_sync
-                        .is_none_or(|at| at.elapsed() >= FOCUS_SYNC_MIN_GAP)
-                    {
-                        self.wake_transport();
-                        self.sync();
-                    }
-                }
-                Ok(Cmd::Background(background)) => {
-                    self.background.store(background, Ordering::Relaxed);
-                }
-                Ok(Cmd::Submit {
-                    token,
-                    request_id,
-                    action,
-                    files,
-                }) => {
-                    let result = match self.client.submit_with_files(request_id, action, files) {
-                        Ok(Submitted::Applied { .. }) => {
-                            self.wake_transport();
-                            Ok(())
-                        }
-                        Ok(Submitted::Rejected(notice)) => {
-                            self.emit(Event::Notice(notice));
-                            Ok(())
-                        }
-                        Err(e) => Err(e),
-                    };
-                    self.emit(Event::SubmitDone { token, result });
-                }
-                Ok(Cmd::SubmitMany { token, items }) => {
-                    let mut result = Ok(());
-                    for (id, action) in items {
-                        match self.client.submit(Some(id), &action) {
-                            Ok(Submitted::Applied { .. }) => {}
-                            Ok(Submitted::Rejected(notice)) => self.emit(Event::Notice(notice)),
-                            Err(e) => {
-                                result = Err(e);
-                                break;
-                            }
-                        }
-                    }
-                    self.wake_transport();
-                    self.emit(Event::SubmitDone { token, result });
-                }
-                Ok(Cmd::MarkSeen(request_id)) => {
-                    let _ = self.client.mark_seen(request_id);
-                }
-                Ok(Cmd::FilesCleaned(sha256)) => {
-                    let _ = self.client.files_cleaned(sha256);
-                }
-                Ok(Cmd::Configure {
-                    token,
-                    display_name,
-                    source,
-                }) => {
-                    let result = self.configure(display_name, source);
-                    let ok = result.is_ok();
-                    self.emit(Event::ConfigureDone { token, result });
-                    if ok {
-                        self.sync();
-                    }
-                }
-                Ok(Cmd::SetTheme(theme)) => {
-                    self.config.theme = theme;
-                    let _ = config::save(&self.paths, &self.config);
-                }
-                Ok(Cmd::SetLanguage(lang)) => {
-                    i18n::set(lang);
-                    self.client.retranslate();
-                    self.config.language = lang;
-                    if let Err(e) = config::save(&self.paths, &self.config) {
-                        self.emit(Event::Notice(Notice {
-                            title: t("Språket sparades inte", "The language was not saved")
-                                .to_string(),
-                            text: e.to_string(),
-                        }));
-                    }
-                }
-                Ok(Cmd::Rebuild) => match self.client.rebuild() {
-                    Ok(_) => self.last_sync = Some(Instant::now()),
-                    Err(text) => self.emit(Event::Notice(Notice {
-                        title: t("Cachen byggdes inte om", "The cache was not rebuilt").to_string(),
-                        text,
-                    })),
-                },
-                Ok(Cmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             }
-            self.publish();
+            Cmd::Background(background) => {
+                self.background.store(background, Ordering::Relaxed);
+            }
+            Cmd::Submit {
+                token,
+                request_id,
+                action,
+                files,
+            } => {
+                let result = match self.client.submit_with_files(request_id, action, files) {
+                    Ok(Submitted::Applied { .. }) => {
+                        self.wake_transport();
+                        Ok(())
+                    }
+                    Ok(Submitted::Rejected(notice)) => {
+                        self.emit(Event::Notice(notice));
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                };
+                self.emit(Event::SubmitDone { token, result });
+            }
+            Cmd::SubmitMany { token, items } => {
+                let mut result = Ok(());
+                for (id, action) in items {
+                    match self.client.submit(Some(id), &action) {
+                        Ok(Submitted::Applied { .. }) => {}
+                        Ok(Submitted::Rejected(notice)) => self.emit(Event::Notice(notice)),
+                        Err(e) => {
+                            result = Err(e);
+                            break;
+                        }
+                    }
+                }
+                self.wake_transport();
+                self.emit(Event::SubmitDone { token, result });
+            }
+            Cmd::MarkSeen(request_id) => {
+                let _ = self.client.mark_seen(request_id);
+            }
+            Cmd::FilesCleaned(sha256) => {
+                let _ = self.client.files_cleaned(sha256);
+            }
+            Cmd::Configure {
+                token,
+                display_name,
+                source,
+            } => {
+                let result = self.configure(display_name, source);
+                let ok = result.is_ok();
+                self.emit(Event::ConfigureDone { token, result });
+                if ok {
+                    self.sync();
+                }
+            }
+            Cmd::SetTheme(theme) => {
+                self.config.theme = theme;
+                let _ = config::save(&self.paths, &self.config);
+            }
+            Cmd::SetLanguage(lang) => {
+                i18n::set(lang);
+                self.client.retranslate();
+                self.config.language = lang;
+                if let Err(e) = config::save(&self.paths, &self.config) {
+                    self.emit(Event::Notice(Notice {
+                        title: t("Språket sparades inte", "The language was not saved").to_string(),
+                        text: e.to_string(),
+                    }));
+                }
+            }
+            Cmd::Rebuild => match self.client.rebuild() {
+                Ok(_) => self.last_sync = Some(Instant::now()),
+                Err(text) => self.emit(Event::Notice(Notice {
+                    title: t("Cachen byggdes inte om", "The cache was not rebuilt").to_string(),
+                    text,
+                })),
+            },
+            Cmd::Shutdown => {}
         }
     }
 
@@ -1102,18 +1252,29 @@ impl Worker {
             return;
         };
         let folder = self.paths.mirror_folder(&github.repo);
-        let _ = std::fs::create_dir_all(&folder);
+        let _ = crate::fsx::create_dir_all(&folder);
         self.client
             .set_remote(Some(RemoteStatus::starting(&github.repo)));
         let tx = self.tx.clone();
+        let report = Box::new(move |status, new_files| {
+            let _ = tx.send(Cmd::Remote { status, new_files });
+            #[cfg(target_arch = "wasm32")]
+            pump();
+        });
+        #[cfg(not(target_arch = "wasm32"))]
         let started = github::spawn_transport(
             Box::new(GithubRemote::new(&github)),
             github.repo.clone(),
             folder,
             Arc::clone(&self.background),
-            Box::new(move |status, new_files| {
-                let _ = tx.send(Cmd::Remote { status, new_files });
-            }),
+            report,
+        );
+        #[cfg(target_arch = "wasm32")]
+        let started = crate::web::transport::spawn(
+            github.clone(),
+            folder,
+            Arc::clone(&self.background),
+            report,
         );
         match started {
             Ok(transport) => self.transport = Some(transport),
@@ -1158,17 +1319,34 @@ impl Worker {
                 config.github = None;
                 folder
             }
+            #[cfg(not(target_arch = "wasm32"))]
             Source::TeamKey(key) => {
                 let (repo, token) = github::parse_team_key(&key)?;
                 // Check with GitHub that the key can reach the repository and may write.
                 let branch = GithubRemote::check(&repo, &token).map_err(|e| e.text())?;
                 let folder = self.paths.mirror_folder(&repo);
-                std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+                crate::fsx::create_dir_all(&folder).map_err(|e| e.to_string())?;
                 config.github = Some(GithubConfig {
                     repo,
                     token,
                     branch,
                 });
+                config.sync_folder = None;
+                folder
+            }
+            // The web app checks the key first (see `pump`).
+            #[cfg(target_arch = "wasm32")]
+            Source::TeamKey(_) => {
+                return Err(t(
+                    "Teamnyckeln är inte kontrollerad.",
+                    "The team key has not been checked.",
+                )
+                .to_string())
+            }
+            Source::Checked(github) => {
+                let folder = self.paths.mirror_folder(&github.repo);
+                crate::fsx::create_dir_all(&folder).map_err(|e| e.to_string())?;
+                config.github = Some(github);
                 config.sync_folder = None;
                 folder
             }

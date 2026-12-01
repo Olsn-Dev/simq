@@ -23,9 +23,10 @@
 - **Works offline.** Changes are sent when the network is back.
 - **No clashes.** If two people take the same request at the same time, everyone ends up with the same winner.
 - **Swedish and English.** Each person chooses their own language. A new installation starts in the computer's language.
+- **In the browser too.** A web version on GitHub Pages works against the same GitHub repository, with nothing to install.
 - **Small and self-contained** for Windows, macOS and Linux: a single program on Windows, a disk image on macOS, a package or AppImage on Linux.
 
-**Contents:** [How it works](#how-it-works) · [The overview](#the-overview) · [Get started with GitHub](#get-started-with-github) · [Shared folder](#get-started-with-a-shared-folder-alternative) · [Download](#download-and-start) · [Updating](#updating) · [Good to know](#good-to-know) · [For developers](#for-developers)
+**Contents:** [How it works](#how-it-works) · [The overview](#the-overview) · [Get started with GitHub](#get-started-with-github) · [Shared folder](#get-started-with-a-shared-folder-alternative) · [Download](#download-and-start) · [Web app](#the-web-app) · [Updating](#updating) · [Good to know](#good-to-know) · [For developers](#for-developers)
 
 SimQ does not run any simulations. You do the actual work as usual in Ansys, SolidWorks, Fusion or whatever you use. SimQ is only the queue and the notice board.
 
@@ -143,6 +144,18 @@ If it still does not work on macOS you can remove the quarantine flag in Termina
 xattr -dr com.apple.quarantine /Applications/SimQ.app
 ```
 
+## The web app
+
+SimQ also runs in the browser, at the repository's GitHub Pages address (for this repository <https://olsn-dev.github.io/simq/>). It is the same app: the queue, the overview, the statistics, comments, departments and parts all work, and the team sees the same list whether they use the web app or the program.
+
+- **Only with GitHub.** A web page cannot reach a folder on the computer, so the web app needs the team key. Teams that sync through a shared folder use the program.
+- **Links, not uploads.** GitHub does not let web pages upload or download the files the program stores (they are release files without CORS headers, so the browser blocks them). In the web app, point to files with a Google Drive link, a Vault path or a description. Files uploaded from the program are listed, but are downloaded in the program.
+- **The key is kept in the browser.** The team key, your name and a copy of the queue are saved in the browser, so the next visit starts at once and the queue can be read without network. On a computer others use, choose **Settings → Sign out of this browser** when you are done.
+- **Mind the address.** Every GitHub Pages site of one account shares the same browser storage. Keep only SimQ on that account's Pages, or give the web app its own domain, so that no other page can read the key.
+- **Always the latest version.** Reload the page to get it. "New in this version" is shown once, like in the program.
+
+To publish it: under the repository's **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**. The **Web app** workflow then builds and publishes it every time `main` changes.
+
 ## Updating
 
 The app looks for a newer version every time it starts. When there is one, an **Update to …** button appears at the top right. Click it, wait for the download, and click **Restart**. You can also look manually under **Settings → Check for updates**.
@@ -231,6 +244,24 @@ A new release is built automatically for Windows, macOS and Linux when a tag sta
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
+The web app is built with [trunk](https://trunkrs.dev) (`brew install trunk` or `cargo install trunk`):
+
+```bash
+trunk serve
+```
+
+To try it without a real repository, start the stand-in for GitHub's API in `tools/mock_github.py` and point a build at it. The address can only be set at build time, never from the page, so a link can never send the team key elsewhere:
+
+```bash
+python3 tools/mock_github.py
+```
+
+```bash
+SIMQ_API_BASE=http://localhost:8787 trunk serve
+```
+
+Then open <http://localhost:8080> and use the team key `team/simq-data:mock_token_123`.
+
 The car on the overview page is `assets/car.png`: white line art on a transparent background, tinted by the app for light and dark mode. The clickable parts are outlines traced over it in `src/ui/car.rs`, in the picture's own pixel coordinates.
 
 The tag must match the version in `Cargo.toml`, or the release fails. Windows gets the bare program, macOS a disk image with one program for Apple Silicon and Intel, and Linux a `.deb` (from `[package.metadata.deb]` in `Cargo.toml`) and an AppImage.
@@ -251,9 +282,10 @@ Keep the app's source code in a different repository from the team's data, and n
 - Departments, parts and comments are events in the same log. Setting a department or a part replaces its content, so the latest event in the order wins; deleting one is final.
 - Every app replays all events in a fixed order (hybrid logical clock, then client ID and event ID) and builds its own local SQLite cache. The same files always give the same result.
 - With GitHub the app works against a local copy of `ops/`, and a background thread keeps the copy and the repository equal through the GitHub REST API: new files in the repository are downloaded, new local files are uploaded as one commit each. The team key is stored in the Keychain (macOS) or the Credential Manager (Windows); on Linux, or if that fails, in plain text in the app's settings file.
+- The web app runs the same code in the browser (`wasm32`). What the browser lacks is replaced: `fsx` keeps the folder in memory instead of on disk, `store_web.rs` keeps the cache in memory instead of SQLite, and `web/` talks to GitHub with `fetch` (events many at a time through GraphQL) and keeps the events in the browser's local storage between visits.
 - Everything coming from outside is treated as untrusted input: files over 64 KiB, broken JSON, unknown fields and files with the wrong name or path are ignored. Only `http://` and `https://` links can be clicked.
 
-The code is in `src/`: `model` (types), `hlc` (clock), `ops` (file format), `replay` (state machine), `store` (cache), `sync` (folder reading and background thread), `github` (sync with a repository), `blobs` (uploaded files), `export` (CSV and statistics), `config`, `i18n` (Swedish/English), `theme` (look and feel), `update` (in-app update), `news` ("new in this version") and `ui` (with `ui/queue`, `ui/forms`, `ui/settings`, `ui/overview` and `ui/car` for the car, and `ui/stats`).
+The code is in `src/`: `model` (types), `hlc` (clock), `ops` (file format), `replay` (state machine), `store` (cache), `sync` (folder reading and background thread), `github` (sync with a repository), `blobs` (uploaded files), `export` (CSV and statistics), `config`, `i18n` (Swedish/English), `theme` (look and feel), `update` (in-app update), `news` ("new in this version"), `fsx` (files on disk or in memory), `web` (the web app) and `ui` (with `ui/queue`, `ui/forms`, `ui/settings`, `ui/overview` and `ui/car` for the car, and `ui/stats`).
 
 ## Licence
 

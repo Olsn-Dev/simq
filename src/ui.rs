@@ -27,7 +27,9 @@ use settings::*;
 
 use crate::blobs::{self, FileRef};
 use crate::config::{Config, Paths, ThemeChoice};
-use crate::github::{GithubRemote, RemoteState, RemoteStatus, RemoteStore};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::github::{GithubRemote, RemoteStore};
+use crate::github::{RemoteState, RemoteStatus};
 use crate::i18n::{self, is_en, t, Lang};
 use crate::model::{
     char_len, clean_text, is_http_url, list_order, one_line, priority_label, truncate_chars,
@@ -77,7 +79,7 @@ const REMEMBERED_KEY: &str = "simq-view";
 struct Toast {
     title: String,
     text: String,
-    shown: std::time::Instant,
+    shown: web_time::Instant,
 }
 
 const TOAST_SECONDS: f32 = 6.0;
@@ -346,7 +348,17 @@ impl App {
         let text = crate::export::requests_csv(&rows, &snapshot.departments, &snapshot.parts);
         let name = format!("simq-{}.csv", Local::now().format("%Y-%m-%d"));
         let (tx, rx) = mpsc::channel();
+        // In the browser the file becomes an ordinary download.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let result = crate::web::files::save(&name, text.as_bytes(), "text/csv")
+                .map(|()| PathBuf::from(&name));
+            let _ = tx.send(Some(result));
+            self.exporting = Some(rx);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         let ctx = self.ctx.clone();
+        #[cfg(not(target_arch = "wasm32"))]
         let spawned = std::thread::Builder::new()
             .name("simq-export".to_string())
             .spawn(move || {
@@ -362,6 +374,7 @@ impl App {
                 let _ = tx.send(result);
                 ctx.request_repaint();
             });
+        #[cfg(not(target_arch = "wasm32"))]
         if spawned.is_ok() {
             self.exporting = Some(rx);
         }
@@ -379,6 +392,18 @@ impl App {
         let github = self.config.github.clone();
         let (tx, rx) = mpsc::channel();
         let ctx = self.ctx.clone();
+        #[cfg(target_arch = "wasm32")]
+        {
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = crate::web::files::remove(Some(folder), github, &files)
+                    .await
+                    .map(|removed| (removed, files.into_iter().map(|f| f.sha256).collect()));
+                let _ = tx.send(result);
+                ctx.request_repaint();
+            });
+            self.cleaning = Some(rx);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         let spawned = std::thread::Builder::new()
             .name("simq-clean".to_string())
             .spawn(move || {
@@ -392,6 +417,7 @@ impl App {
                 let _ = tx.send(result);
                 ctx.request_repaint();
             });
+        #[cfg(not(target_arch = "wasm32"))]
         if spawned.is_ok() {
             self.cleaning = Some(rx);
         }
@@ -399,6 +425,16 @@ impl App {
 
     /// Asks where to save an uploaded file and fetches it in a background thread.
     fn start_download(&mut self, file: FileRef) {
+        // GitHub does not let web pages download release files (no CORS
+        // headers), so the web app never offers this (see `LocKind::files_supported`).
+        #[cfg(target_arch = "wasm32")]
+        let _ = file;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.start_download_native(file);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_download_native(&mut self, file: FileRef) {
         let Some(folder) = self.config.effective_folder(&self.paths) else {
             return;
         };
@@ -407,6 +443,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let ctx = self.ctx.clone();
         let (thread_file, thread_progress) = (file.clone(), Arc::clone(&progress));
+        #[cfg(not(target_arch = "wasm32"))]
         let spawned = std::thread::Builder::new()
             .name("simq-download".to_string())
             .spawn(move || {
@@ -428,6 +465,7 @@ impl App {
                 let _ = tx.send(result);
                 ctx.request_repaint();
             });
+        #[cfg(not(target_arch = "wasm32"))]
         if spawned.is_ok() {
             self.downloads.push(Download { file, progress, rx });
         }
@@ -906,7 +944,7 @@ impl App {
         self.toasts.push(Toast {
             title: title.to_string(),
             text,
-            shown: std::time::Instant::now(),
+            shown: web_time::Instant::now(),
         });
     }
 
@@ -1177,7 +1215,11 @@ impl App {
                             request_id: id,
                             title: request.title.clone(),
                             location: LocInput {
-                                kind: LocKind::File,
+                                kind: if LocKind::files_supported() {
+                                    LocKind::File
+                                } else {
+                                    LocKind::Drive
+                                },
                                 ..LocInput::default()
                             },
                         }));

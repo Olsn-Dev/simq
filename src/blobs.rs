@@ -8,7 +8,7 @@
 //! stores and copies them, it never opens or runs them, and every download is
 //! checked against the size and digest in the event.
 
-use std::fs;
+use crate::fsx as fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -186,8 +186,8 @@ pub fn import(folder: &Path, source: &Path) -> Result<FileRef, String> {
     fs::create_dir_all(&dir).map_err(cannot_read)?;
     let part = dir.join(format!("import-{}.part", uuid::Uuid::new_v4()));
     let result = (|| {
-        let reader = fs::File::open(source)?;
-        let mut writer = fs::File::create(&part)?;
+        let reader = fs::open(source)?;
+        let mut writer = fs::create(&part)?;
         let hashed = copy_hashing(reader, &mut writer, MAX_FILE_SIZE, None)?;
         writer.sync_all()?;
         Ok::<_, std::io::Error>(hashed)
@@ -200,7 +200,7 @@ pub fn import(folder: &Path, source: &Path) -> Result<FileRef, String> {
         }
     };
     let target = dir.join(&sha256);
-    if target.exists() {
+    if fs::exists(&target) {
         // The same content is already stored.
         let _ = fs::remove_file(&part);
     } else if let Err(e) = fs::rename(&part, &target) {
@@ -248,10 +248,10 @@ pub fn fetch(
     };
 
     let local = local_path(folder, &file.sha256);
-    let result: Result<(String, u64), String> = if local.is_file() {
+    let result: Result<(String, u64), String> = if fs::is_file(&local) {
         (|| {
-            let reader = fs::File::open(&local)?;
-            let writer = fs::File::create(&part)?;
+            let reader = fs::open(&local)?;
+            let writer = fs::create(&part)?;
             copy_hashing(reader, writer, file.size, Some(progress))
         })()
         .map_err(cannot_save)
@@ -305,7 +305,7 @@ pub fn remove(
         }
         let mut found = false;
         let local = local_path(folder, &file.sha256);
-        if local.is_file() {
+        if fs::is_file(&local) {
             fs::remove_file(&local).map_err(|e| {
                 format!(
                     "{}: {e}",
@@ -324,7 +324,7 @@ pub fn remove(
 
 /// SHA-256 and size of a file on disk.
 pub fn sha256_of(path: &Path) -> std::io::Result<(String, u64)> {
-    copy_hashing(fs::File::open(path)?, std::io::sink(), u64::MAX, None)
+    copy_hashing(fs::open(path)?, std::io::sink(), u64::MAX, None)
 }
 
 /// "Uploading 2 files" for the status bar.

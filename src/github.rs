@@ -8,6 +8,9 @@
 //! Everything coming from the repository is untrusted input: only paths of the
 //! form `ops/YYYY-MM/<valid file name>` are accepted, and the size is limited.
 
+// The web app uses only the shared parts of this module.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
+
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -181,6 +184,7 @@ pub fn parse_token_expiry(value: &str) -> Option<u64> {
 // The GitHub REST API
 // ---------------------------------------------------------------------------
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct GithubRemote {
     agent: ureq::Agent,
     /// For file transfers, which may take a long time.
@@ -194,37 +198,38 @@ pub struct GithubRemote {
 }
 
 #[derive(Deserialize)]
-struct RepoInfo {
-    default_branch: String,
+pub(crate) struct RepoInfo {
+    pub(crate) default_branch: String,
     #[serde(default)]
-    permissions: Option<RepoPermissions>,
+    pub(crate) permissions: Option<RepoPermissions>,
 }
 
 #[derive(Deserialize)]
-struct RepoPermissions {
+pub(crate) struct RepoPermissions {
     #[serde(default)]
-    push: bool,
+    pub(crate) push: bool,
 }
 
 #[derive(Deserialize)]
-struct TreeResponse {
+pub(crate) struct TreeResponse {
     #[serde(default)]
-    tree: Vec<TreeEntry>,
+    pub(crate) tree: Vec<TreeEntry>,
     #[serde(default)]
-    truncated: bool,
+    pub(crate) truncated: bool,
 }
 
 #[derive(Deserialize)]
-struct TreeEntry {
-    path: String,
+pub(crate) struct TreeEntry {
+    pub(crate) path: String,
     #[serde(rename = "type")]
-    kind: String,
+    pub(crate) kind: String,
     #[serde(default)]
-    size: Option<u64>,
+    pub(crate) size: Option<u64>,
     #[serde(default)]
-    sha: String,
+    pub(crate) sha: String,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(8))
@@ -232,6 +237,7 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn classify(error: ureq::Error) -> RemoteError {
     match error {
         ureq::Error::Status(code, response) => {
@@ -255,7 +261,7 @@ fn classify(error: ureq::Error) -> RemoteError {
 }
 
 /// Percent-encodes everything except safe characters (branch names may contain e.g. `/`).
-fn encode(value: &str) -> String {
+pub(crate) fn encode(value: &str) -> String {
     let mut out = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
@@ -294,7 +300,7 @@ pub fn base64_encode(bytes: &[u8]) -> String {
 }
 
 /// Only paths the app creates itself may be sent to the API.
-fn safe_path(path: &str) -> bool {
+pub(crate) fn safe_path(path: &str) -> bool {
     !path.is_empty()
         && !path.contains("..")
         && !path.starts_with('/')
@@ -303,6 +309,7 @@ fn safe_path(path: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl GithubRemote {
     pub fn new(config: &GithubConfig) -> Self {
         Self::with_base(API_BASE, config)
@@ -372,28 +379,29 @@ impl GithubRemote {
 }
 
 #[derive(Deserialize)]
-struct ReleaseInfo {
-    id: u64,
-    upload_url: String,
+pub(crate) struct ReleaseInfo {
+    pub(crate) id: u64,
+    pub(crate) upload_url: String,
 }
 
 #[derive(Deserialize)]
-struct AssetInfo {
-    id: u64,
-    name: String,
-    url: String,
-    size: u64,
+pub(crate) struct AssetInfo {
+    pub(crate) id: u64,
+    pub(crate) name: String,
+    pub(crate) url: String,
+    pub(crate) size: u64,
     #[serde(default)]
-    state: String,
+    pub(crate) state: String,
 }
 
 /// User files are stored as release assets, spread over up to 256 releases
 /// (one per first byte of the SHA-256) to stay well below GitHub's limit on
 /// the number of files per release.
-fn file_bucket(sha256: &str) -> String {
+pub(crate) fn file_bucket(sha256: &str) -> String {
     format!("simq-files-{}", &sha256[..2])
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn parse_json<T: serde::de::DeserializeOwned>(response: ureq::Response) -> Result<T, RemoteError> {
     let body = response
         .into_string()
@@ -401,6 +409,7 @@ fn parse_json<T: serde::de::DeserializeOwned>(response: ureq::Response) -> Resul
     serde_json::from_str(&body).map_err(|e| RemoteError::Other(e.to_string()))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl GithubRemote {
     /// Finds the release that holds files for `tag`, creating it if asked to.
     fn file_release(&self, tag: &str, create: bool) -> Result<Option<ReleaseInfo>, RemoteError> {
@@ -455,6 +464,7 @@ impl GithubRemote {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl RemoteStore for GithubRemote {
     fn token_expires_ms(&self) -> Option<u64> {
         self.token_expires_ms
@@ -721,7 +731,7 @@ struct FormatProbe {
 }
 
 /// `ops/YYYY-MM/<valid file name>` → (month folder, file name). Anything else gives `None`.
-fn op_path(path: &str) -> Option<(&str, &str)> {
+pub(crate) fn op_path(path: &str) -> Option<(&str, &str)> {
     let rest = path.strip_prefix("ops/")?;
     let (dir, name) = rest.split_once('/')?;
     let bytes = dir.as_bytes();
@@ -738,9 +748,9 @@ fn op_path(path: &str) -> Option<(&str, &str)> {
     }
 }
 
-fn read_limited(path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn read_limited(path: &Path) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
+    crate::fsx::open(path)
         .ok()?
         .take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -772,7 +782,7 @@ pub fn mirror_once(
 ) -> MirrorReport {
     let mut report = MirrorReport::default();
     let ops_dir = folder.join(OPS_DIR);
-    let _ = std::fs::create_dir_all(&ops_dir);
+    let _ = crate::fsx::create_dir_all(&ops_dir);
 
     match remote.list(state.etag.as_deref()) {
         Ok(Listing::Unchanged) => {}
@@ -793,7 +803,7 @@ pub fn mirror_once(
                                 if state.remote_newer {
                                     // The mirror is the app's own: let it show that the repository
                                     // requires a newer app, so that nothing is written.
-                                    let _ = std::fs::write(folder.join(FORMAT_FILE), &bytes);
+                                    let _ = crate::fsx::write(folder.join(FORMAT_FILE), &bytes);
                                 }
                             }
                             Err(e) => {
@@ -813,12 +823,12 @@ pub fn mirror_once(
                 }
                 let target_dir = ops_dir.join(dir);
                 let target = target_dir.join(name);
-                if target.exists() {
+                if crate::fsx::exists(&target) {
                     continue;
                 }
                 match remote.download(&file.path) {
                     Ok(bytes) if bytes.len() as u64 <= MAX_FILE_BYTES => {
-                        let written = std::fs::create_dir_all(&target_dir)
+                        let written = crate::fsx::create_dir_all(&target_dir)
                             .and_then(|()| ops::write_new_file(&target, &bytes));
                         if written.is_ok() {
                             report.downloaded += 1;
@@ -847,7 +857,7 @@ pub fn mirror_once(
             match remote.upload_file(&sha256, &path) {
                 Ok(()) => {
                     // Uploaded: the local copy is no longer needed.
-                    let _ = std::fs::remove_file(&path);
+                    let _ = crate::fsx::remove_file(&path);
                     report.files_uploaded += 1;
                 }
                 Err(e) => {
@@ -935,12 +945,14 @@ impl RemoteStatus {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Handle to the transport thread. The thread stops when the handle is dropped.
 pub struct Transport {
     wake: Sender<()>,
     stop: Arc<AtomicBool>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Transport {
     /// Run a round now instead of waiting for the next interval.
     pub fn wake(&self) {
@@ -948,6 +960,7 @@ impl Transport {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for Transport {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -955,6 +968,7 @@ impl Drop for Transport {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Starts the thread that mirrors `folder` against `remote`. `report` is called
 /// after every round with the status and whether new files were downloaded.
 /// While `background` is true the rounds are further apart.
@@ -1013,7 +1027,7 @@ pub fn spawn_transport(
     Ok(Transport { wake, stop })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use crate::model::Status;

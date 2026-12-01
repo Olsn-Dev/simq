@@ -138,6 +138,53 @@ impl App {
         ui.add_space(10.0);
         ui.separator();
         ui.label(RichText::new("Version").strong());
+        if update::install_kind() == update::Install::Web {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("SimQ {}", update::current_version()));
+                ui.weak(t(
+                    "Webbversionen. Ladda om sidan så får du alltid den senaste versionen.",
+                    "The web version. Reload the page and you always get the latest version.",
+                ));
+            });
+            #[cfg(target_arch = "wasm32")]
+            {
+                ui.add_space(10.0);
+                ui.separator();
+                ui.label(RichText::new(t("Den här webbläsaren", "This browser")).strong());
+                ui.weak(t(
+                    "Teamnyckeln, namnet och en kopia av kön sparas i webbläsaren. Logga ut för att ta bort allt härifrån. Inget tas bort för laget.",
+                    "The team key, the name and a copy of the queue are saved in the browser. Sign out to remove all of it from here. Nothing is removed for the team.",
+                ));
+                let waiting = self
+                    .snapshot
+                    .remote
+                    .as_ref()
+                    .map_or(0, |r| r.pending + r.pending_files);
+                if waiting > 0 {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        if is_en() {
+                            format!("{waiting} change(s) have not been sent yet and would be lost. Wait until the status bar says synced.")
+                        } else {
+                            format!("{waiting} ändring(ar) har inte skickats än och skulle gå förlorade. Vänta tills statusraden säger synkad.")
+                        },
+                    );
+                }
+                if ui
+                    .add_enabled(
+                        waiting == 0,
+                        egui::Button::new(t(
+                            "Logga ut från den här webbläsaren",
+                            "Sign out of this browser",
+                        )),
+                    )
+                    .clicked()
+                {
+                    crate::web::sign_out();
+                }
+            }
+            return;
+        }
         if update::install_kind() == update::Install::LinuxPackage {
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("SimQ {}", update::current_version()));
@@ -215,6 +262,11 @@ impl App {
     }
 
     /// Opens the system folder picker in its own thread so the interface does not freeze.
+    /// A web page cannot use a folder on the computer: the web app only syncs with GitHub.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn pick_folder(&mut self) {}
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn pick_folder(&mut self) {
         if self.picker.is_some() {
             return;
@@ -301,23 +353,30 @@ impl App {
         ));
         ui.add_space(10.0);
 
-        ui.label(RichText::new(t("Synka via", "Sync via")).strong());
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(self.identity.github, "GitHub")
-                .clicked()
-            {
-                self.identity.github = true;
-                self.identity.saved = false;
-            }
-            if ui
-                .selectable_label(!self.identity.github, t("Delad mapp", "Shared folder"))
-                .clicked()
-            {
-                self.identity.github = false;
-                self.identity.saved = false;
-            }
-        });
+        // A web page cannot reach a folder on the computer: only GitHub there.
+        if cfg!(target_arch = "wasm32") {
+            self.identity.github = true;
+        } else {
+            ui.label(RichText::new(t("Synka via", "Sync via")).strong());
+        }
+        if !cfg!(target_arch = "wasm32") {
+            ui.horizontal(|ui| {
+                if ui
+                    .selectable_label(self.identity.github, "GitHub")
+                    .clicked()
+                {
+                    self.identity.github = true;
+                    self.identity.saved = false;
+                }
+                if ui
+                    .selectable_label(!self.identity.github, t("Delad mapp", "Shared folder"))
+                    .clicked()
+                {
+                    self.identity.github = false;
+                    self.identity.saved = false;
+                }
+            });
+        }
         ui.add_space(6.0);
 
         if self.identity.github {
@@ -350,6 +409,15 @@ impl App {
                 "Paste the team key you got from the team. The app then syncs with the team's \
                  private GitHub repository. You do not need a GitHub account of your own.",
             ));
+            if cfg!(target_arch = "wasm32") {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    t(
+                        "Nyckeln sparas i den här webbläsaren. Logga ut under Inställningar när du är klar om andra också använder datorn.",
+                        "The key is saved in this browser. Sign out under Settings when you are done if others use the computer too.",
+                    ),
+                );
+            }
             ui.add_space(10.0);
         } else {
             ui.label(RichText::new(t("Delad mapp", "Shared folder")).strong());

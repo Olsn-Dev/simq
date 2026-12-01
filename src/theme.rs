@@ -198,11 +198,7 @@ impl Icons {
         let textures = Icon::ALL
             .iter()
             .filter_map(|(icon, bytes)| {
-                let picture = eframe::icon_data::from_png_bytes(bytes).ok()?;
-                let image = egui::ColorImage::from_rgba_unmultiplied(
-                    [picture.width as usize, picture.height as usize],
-                    &picture.rgba,
-                );
+                let image = decode_png(bytes)?;
                 let name = format!("simq-icon-{icon:?}");
                 Some((
                     *icon,
@@ -266,13 +262,33 @@ pub fn named(response: Response, name: &str) -> Response {
     response
 }
 
+/// A PNG built into the program, as a picture egui can show.
+pub fn decode_png(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let picture = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    let size = [picture.width() as usize, picture.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        size,
+        picture.as_raw(),
+    ))
+}
+
+/// The app icon as RGBA, for the window and the Dock.
+pub fn icon_data() -> Option<egui::IconData> {
+    let picture = image::load_from_memory_with_format(ICON_PNG, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    Some(egui::IconData {
+        width: picture.width(),
+        height: picture.height(),
+        rgba: picture.into_raw(),
+    })
+}
+
 /// Loads the embedded app icon as a texture for use inside the window.
 pub fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let icon = eframe::icon_data::from_png_bytes(ICON_PNG).ok()?;
-    let image = egui::ColorImage::from_rgba_unmultiplied(
-        [icon.width as usize, icon.height as usize],
-        &icon.rgba,
-    );
+    let image = decode_png(ICON_PNG)?;
     Some(ctx.load_texture("simq-logo", image, egui::TextureOptions::LINEAR))
 }
 

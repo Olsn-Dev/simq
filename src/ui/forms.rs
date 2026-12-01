@@ -306,6 +306,13 @@ pub(super) fn pick_file(ctx: &egui::Context, input: &LocInput) {
     );
     picking.store(true, Ordering::Relaxed);
     let done = Arc::clone(&picking);
+    // The web app does not offer uploads (see `LocKind::choices`).
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (picked, ctx);
+        done.store(false, Ordering::Relaxed);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     let spawned = std::thread::Builder::new()
         .name("simq-file-picker".to_string())
         .spawn(move || {
@@ -326,6 +333,7 @@ pub(super) fn pick_file(ctx: &egui::Context, input: &LocInput) {
             done.store(false, Ordering::Relaxed);
             ctx.request_repaint();
         });
+    #[cfg(not(target_arch = "wasm32"))]
     if spawned.is_err() {
         picking.store(false, Ordering::Relaxed);
     }
@@ -337,7 +345,7 @@ pub(super) fn loc_input_ui(ui: &mut egui::Ui, id: &str, input: &mut LocInput) {
             .selected_text(input.kind.label())
             .width(120.0)
             .show_ui(ui, |ui| {
-                for kind in LocKind::ALL {
+                for &kind in LocKind::choices() {
                     ui.selectable_value(&mut input.kind, kind, kind.label());
                 }
             });

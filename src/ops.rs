@@ -4,7 +4,7 @@
 //! JSON is parsed strictly and all fields are validated before they are used.
 //! Existing files are never overwritten and never deleted.
 
-use std::fs;
+use crate::fsx as fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -894,7 +894,7 @@ struct FormatFile {
 /// Checks the folder and creates `ops/` and `format.json` if they are missing.
 /// Gives `NewerFormat` if the folder requires a newer app (then nothing may be written).
 pub fn ensure_layout(folder: &Path) -> Result<(), FolderError> {
-    if !folder.is_dir() {
+    if !fs::is_dir(folder) {
         return Err(FolderError::NotFound);
     }
     let format_path = folder.join(FORMAT_FILE);
@@ -917,14 +917,14 @@ pub fn ensure_layout(folder: &Path) -> Result<(), FolderError> {
         Err(e) => return Err(FolderError::BadFormat(e.to_string())),
     }
     let ops_dir = folder.join(OPS_DIR);
-    if !ops_dir.is_dir() {
+    if !fs::is_dir(&ops_dir) {
         fs::create_dir_all(&ops_dir).map_err(|e| FolderError::Io(e.to_string()))?;
     }
     Ok(())
 }
 
 fn read_limited(path: &Path) -> std::io::Result<Vec<u8>> {
-    let file = fs::File::open(path)?;
+    let file = fs::open(path)?;
     let mut buf = Vec::new();
     file.take(MAX_FILE_BYTES + 1).read_to_end(&mut buf)?;
     Ok(buf)
@@ -933,7 +933,7 @@ fn read_limited(path: &Path) -> std::io::Result<Vec<u8>> {
 /// Writes a NEW file: first `<name>.part`, flush + fsync, then rename.
 /// An existing file is never overwritten.
 pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if path.exists() {
+    if fs::exists(path) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
             t("filen finns redan", "the file already exists"),
@@ -943,7 +943,7 @@ pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     part.push(".part");
     let part = PathBuf::from(part);
     let result = (|| {
-        let mut file = fs::File::create(&part)?;
+        let mut file = fs::create(&part)?;
         file.write_all(bytes)?;
         file.flush()?;
         file.sync_all()?;

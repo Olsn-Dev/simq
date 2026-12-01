@@ -7,8 +7,13 @@
 //! releases over HTTPS. The size and (when GitHub provides one) the SHA-256
 //! digest are checked so that a broken download is never installed.
 
+// The web app uses only the shared parts of this module.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
+
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Read;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -18,6 +23,7 @@ use crate::i18n::{is_en, t};
 
 /// The repository whose releases contain new versions of the app.
 pub const UPDATE_REPO: &str = "Olsn-Dev/simq";
+#[cfg(not(target_arch = "wasm32"))]
 const API_BASE: &str = "https://api.github.com";
 const MAX_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
 
@@ -34,10 +40,33 @@ pub enum Install {
     LinuxPackage,
     /// Any other way. The app updates itself from GitHub Releases.
     Portable,
+    /// The web app: always the version the web page serves.
+    Web,
+}
+
+/// The web app is never updated by itself: a reload gives the latest.
+#[cfg(target_arch = "wasm32")]
+pub fn check(_token: Option<&str>) -> Result<Check, String> {
+    Ok(Check::UpToDate)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn download_and_install(
+    _available: &Available,
+    _token: Option<&str>,
+) -> Result<String, String> {
+    Err(t(
+        "Webbversionen uppdateras inte så.",
+        "The web version is not updated that way.",
+    )
+    .to_string())
 }
 
 /// Whether the app may replace itself, or a package manager updates it.
 pub fn install_kind() -> Install {
+    if cfg!(target_arch = "wasm32") {
+        return Install::Web;
+    }
     if cfg!(target_os = "linux")
         && appimage().is_none()
         && current_exe().is_ok_and(|exe| exe.starts_with("/usr"))
@@ -174,6 +203,7 @@ fn pick(release_json: &str, current: &str, wanted: Option<&str>) -> Result<Check
     }))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(8))
@@ -181,6 +211,7 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn get(agent: &ureq::Agent, url: &str, accept: &str, token: Option<&str>) -> ureq::Request {
     let mut request = agent
         .get(url)
@@ -193,6 +224,7 @@ fn get(agent: &ureq::Agent, url: &str, accept: &str, token: Option<&str>) -> ure
     request
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn network_error(error: ureq::Error) -> String {
     match error {
         ureq::Error::Status(404, _) | ureq::Error::Status(401, _) | ureq::Error::Status(403, _) => t(
@@ -207,6 +239,7 @@ fn network_error(error: ureq::Error) -> String {
 
 /// Asks GitHub for the latest release. `token` is only used if the releases
 /// cannot be read without it (a private repository).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn check(token: Option<&str>) -> Result<Check, String> {
     check_at(
         API_BASE,
@@ -217,6 +250,7 @@ pub fn check(token: Option<&str>) -> Result<Check, String> {
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn check_at(
     base: &str,
     repo: &str,
@@ -250,6 +284,7 @@ pub fn check_at(
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Downloads the new binary and checks its size and digest.
 pub fn download(available: &Available, token: Option<&str>) -> Result<Vec<u8>, String> {
     let agent = agent();
@@ -377,6 +412,7 @@ fn current_exe() -> Result<PathBuf, String> {
     Ok(exe.canonicalize().unwrap_or(exe))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Downloads and installs `available`. Returns the installed version.
 pub fn download_and_install(available: &Available, token: Option<&str>) -> Result<String, String> {
     let bytes = download(available, token)?;

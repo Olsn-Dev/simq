@@ -1,6 +1,6 @@
 [package]
 name = "simq"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "SimQ – a queue and tracker for simulation requests in a Formula Student team"
 license = "MIT"
@@ -16,18 +16,35 @@ path = "src/main.rs"
 [dependencies]
 eframe = { version = "0.31", features = ["persistence"] }
 egui_extras = { version = "0.31", features = ["serde", "datepicker"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = "0.4"
-directories = "5"
 rfd = "0.15"
 thiserror = "1"
 anyhow = "1"
-ureq = "2"
 sha2 = "0.10"
+web-time = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# The desktop app: a local cache in SQLite, blocking HTTP and the OS folders.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+directories = "5"
+ureq = "2"
 sys-locale = "0.3"
+
+# The web app (src/web): runs in the browser and talks to GitHub with fetch.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { version = "1", features = ["v4", "serde", "js"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Window", "Document", "Element", "HtmlCanvasElement", "HtmlElement", "HtmlAnchorElement",
+    "Storage", "Location", "Navigator", "Headers", "Request", "RequestInit", "RequestMode",
+    "Response", "Blob", "BlobPropertyBag", "Url",
+] }
 
 # The team key is kept in the Keychain on macOS and the Credential Manager on
 # Windows. On Linux it stays in the settings file.

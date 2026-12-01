@@ -33,7 +33,12 @@ impl Lang {
 
     /// The language of this computer, for a new installation.
     pub fn of_computer() -> Lang {
-        Lang::for_locale(sys_locale::get_locale().as_deref())
+        #[cfg(not(target_arch = "wasm32"))]
+        let locale = sys_locale::get_locale();
+        // In the browser: the language the browser asks web pages for.
+        #[cfg(target_arch = "wasm32")]
+        let locale = web_sys::window().and_then(|w| w.navigator().language());
+        Lang::for_locale(locale.as_deref())
     }
 
     /// The language's own name, shown the same regardless of the selected language.

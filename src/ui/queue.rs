@@ -329,7 +329,8 @@ pub(super) fn location_field(
                                 .color(ui.visuals().weak_text_color()),
                             );
                             if ui
-                                .add(
+                                .add_enabled(
+                                    LocKind::files_supported(),
                                     icons
                                         .button(
                                             ui,
@@ -339,6 +340,10 @@ pub(super) fn location_field(
                                         )
                                         .small(),
                                 )
+                                .on_disabled_hover_text(t(
+                                    "Uppladdade filer hämtas i SimQ-appen. GitHub låter inte webbsidor hämta dem.",
+                                    "Uploaded files are downloaded in the SimQ app. GitHub does not let web pages fetch them.",
+                                ))
                                 .clicked()
                             {
                                 actions.push(UiAction::Download(file));

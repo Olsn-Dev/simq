@@ -150,6 +150,23 @@ pub fn resolve_paths(override_dir: Option<&Path>) -> Result<Paths, ConfigError> 
             legacy_config_file: None,
         });
     }
+    default_paths()
+}
+
+/// In the browser there are no folders: the settings live in local storage
+/// under the name of `config_file`, and the mirror in memory (see `fsx`).
+#[cfg(target_arch = "wasm32")]
+fn default_paths() -> Result<Paths, ConfigError> {
+    Ok(Paths {
+        config_file: PathBuf::from("/simq/config.json"),
+        cache_file: PathBuf::from("/simq/cache"),
+        mirror_root: PathBuf::from("/simq/mirror"),
+        legacy_config_file: None,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn default_paths() -> Result<Paths, ConfigError> {
     let dirs = directories::ProjectDirs::from("se", "SimQ", "SimQ").ok_or(ConfigError::NoHome)?;
     Ok(Paths {
         config_file: dirs.config_dir().join("config.json"),
@@ -190,6 +207,7 @@ pub trait Secrets {
 /// nothing is stored, and the key stays in the settings file.
 pub struct SystemSecrets;
 
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 const KEYCHAIN_SERVICE: &str = "se.simq.SimQ";
 
 #[cfg(any(target_os = "macos", windows))]
@@ -211,6 +229,7 @@ impl Secrets for SystemSecrets {
     }
 }
 
+/// Linux and the browser: no password store is used.
 #[cfg(not(any(target_os = "macos", windows)))]
 impl Secrets for SystemSecrets {
     fn set(&self, _account: &str, _secret: &str) -> bool {
@@ -264,7 +283,7 @@ pub fn load_or_init(paths: &Paths) -> Result<Config, ConfigError> {
 }
 
 pub fn load_with(paths: &Paths, secrets: &dyn Secrets) -> Result<Config, ConfigError> {
-    if let Ok(text) = std::fs::read_to_string(&paths.config_file) {
+    if let Some(text) = read_text(&paths.config_file) {
         if let Ok(mut config) = serde_json::from_str::<Config>(&text) {
             if std::mem::take(&mut config.token_in_keychain) {
                 let account = keychain_account(&config);
@@ -286,7 +305,7 @@ pub fn load_with(paths: &Paths, secrets: &dyn Secrets) -> Result<Config, ConfigE
     let legacy = paths
         .legacy_config_file
         .as_ref()
-        .and_then(|file| std::fs::read_to_string(file).ok())
+        .and_then(|file| read_text(file))
         .and_then(|text| serde_json::from_str::<Config>(&text).ok());
     let config = legacy.unwrap_or_else(Config::fresh);
     save(paths, &config)?;
@@ -299,10 +318,42 @@ pub fn save(paths: &Paths, config: &Config) -> Result<(), ConfigError> {
     save_with(paths, config, system_secrets())
 }
 
-pub fn save_with(paths: &Paths, config: &Config, secrets: &dyn Secrets) -> Result<(), ConfigError> {
-    if let Some(parent) = paths.config_file.parent() {
+/// The settings file's text, or `None` if there is none.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_text(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn read_text(path: &Path) -> Option<String> {
+    crate::web::storage::get(&format!("simq-file:{}", path.display()))
+}
+
+/// Writes the settings file in one go, so that it is never half written.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_text(path: &Path, text: &str) -> Result<(), ConfigError> {
+    if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn write_text(path: &Path, text: &str) -> Result<(), ConfigError> {
+    if crate::web::storage::set(&format!("simq-file:{}", path.display()), text) {
+        Ok(())
+    } else {
+        Err(ConfigError::Io(std::io::Error::other(t(
+            "webbläsaren tillåter inte att något sparas",
+            "the browser does not allow anything to be saved",
+        ))))
+    }
+}
+
+pub fn save_with(paths: &Paths, config: &Config, secrets: &dyn Secrets) -> Result<(), ConfigError> {
     let account = keychain_account(config);
     let mut on_disk = config.clone();
     on_disk.token_in_keychain = false;
@@ -333,10 +384,7 @@ pub fn save_with(paths: &Paths, config: &Config, secrets: &dyn Secrets) -> Resul
         }
     }
     let text = serde_json::to_string_pretty(&on_disk)?;
-    let tmp = paths.config_file.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, &paths.config_file)?;
-    Ok(())
+    write_text(&paths.config_file, &text)
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

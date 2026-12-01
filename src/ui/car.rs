@@ -19,11 +19,7 @@ pub const CAR_PNG: &[u8] = include_bytes!("../../assets/car.png");
 
 /// Loads the line art as a texture.
 pub fn load_drawing(ctx: &eframe::egui::Context) -> Option<eframe::egui::TextureHandle> {
-    let picture = eframe::icon_data::from_png_bytes(CAR_PNG).ok()?;
-    let image = eframe::egui::ColorImage::from_rgba_unmultiplied(
-        [picture.width as usize, picture.height as usize],
-        &picture.rgba,
-    );
+    let image = crate::theme::decode_png(CAR_PNG)?;
     Some(ctx.load_texture("simq-car", image, eframe::egui::TextureOptions::LINEAR))
 }
 

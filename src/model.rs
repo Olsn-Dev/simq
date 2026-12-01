@@ -173,6 +173,22 @@ pub enum LocKind {
 }
 
 impl LocKind {
+    /// The kinds a user can choose here. GitHub does not let web pages
+    /// upload or download release files (they lack CORS headers), so the
+    /// web app offers links and descriptions only.
+    pub fn choices() -> &'static [LocKind] {
+        if cfg!(target_arch = "wasm32") {
+            &Self::ALL[..3]
+        } else {
+            &Self::ALL
+        }
+    }
+
+    /// True where files can be uploaded and downloaded through the app.
+    pub fn files_supported() -> bool {
+        !cfg!(target_arch = "wasm32")
+    }
+
     pub const ALL: [LocKind; 4] = [
         LocKind::Drive,
         LocKind::Vault,

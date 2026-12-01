@@ -3230,13 +3230,15 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "simq"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "chrono",
  "directories",
  "eframe",
  "egui_extras",
+ "image",
+ "js-sys",
  "keyring",
  "rfd",
  "rusqlite",
@@ -3247,6 +3249,10 @@ dependencies = [
  "thiserror 1.0.69",
  "ureq",
  "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
  "winresource",
 ]
 

@@ -5,7 +5,21 @@ use crate::update::parse_version;
 
 /// The changes of each version, newest first: (version, [(Swedish, English)]).
 /// Only versions that have something worth telling the team are listed.
-const NOTES: &[(&str, &[(&str, &str)])] = &[(
+const NOTES: &[(&str, &[(&str, &str)])] = &[
+    (
+        "0.7.0",
+        &[
+            (
+                "SimQ finns nu också som webbsida, för lag som synkar via GitHub. Samma kö, översikt och statistik, utan att installera något.",
+                "SimQ is now also a web page, for teams that sync through GitHub. The same queue, overview and statistics, with nothing to install.",
+            ),
+            (
+                "I webbversionen pekar man på filer med länkar. Filer som laddats upp i appen hämtas i appen.",
+                "In the web version, files are pointed to with links. Files uploaded in the program are downloaded in the program.",
+            ),
+        ],
+    ),
+    (
     "0.6.0",
     &[
         (

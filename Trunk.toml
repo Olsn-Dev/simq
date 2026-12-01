@@ -1,0 +1,7 @@
+# Builds the web app: `trunk serve` for a local test, `trunk build --release`
+# for the files that go on GitHub Pages (in dist/).
+[build]
+target = "index.html"
+dist = "dist"
+# Relative paths, so the app works under https://<owner>.github.io/<repo>/.
+public_url = "./"
