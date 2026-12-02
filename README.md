@@ -26,7 +26,7 @@
 - **In the browser too.** A web version on GitHub Pages works against the same GitHub repository, with nothing to install.
 - **Small and self-contained** for Windows, macOS and Linux: a single program on Windows, a disk image on macOS, a package or AppImage on Linux.
 
-**Contents:** [How it works](#how-it-works) · [The overview](#the-overview) · [Get started with GitHub](#get-started-with-github) · [Shared folder](#get-started-with-a-shared-folder-alternative) · [Download](#download-and-start) · [Servers](#servers-and-logging-in) · [Web app](#the-web-app) · [Updating](#updating) · [Good to know](#good-to-know) · [For developers](#for-developers)
+**Contents:** [How it works](#how-it-works) · [The overview](#the-overview) · [Get started with GitHub](#get-started-with-github) · [Shared folder](#get-started-with-a-shared-folder-alternative) · [Download](#download-and-start) · [Servers](#servers-and-logging-in) · [Web app](#the-web-app) · [Roadmap](ROADMAP.md) · [Updating](#updating) · [Good to know](#good-to-know) · [For developers](#for-developers)
 
 SimQ does not run any simulations. You do the actual work as usual in Ansys, SolidWorks, Fusion or whatever you use. SimQ is only the queue and the notice board.
 
