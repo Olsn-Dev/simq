@@ -868,7 +868,14 @@ impl App {
                         FolderStatus::Ok | FolderStatus::Starting | FolderStatus::Missing
                     );
                     if let (Some(remote), true) = (&snapshot.remote, local_ok) {
-                        remote_status_ui(ui, remote);
+                        let member = self
+                            .config
+                            .door
+                            .as_ref()
+                            .is_some_and(|d| d.role == crate::door::Role::Member);
+                        if remote_status_ui(ui, remote, !member) {
+                            self.open_key_renewal();
+                        }
                     } else {
                         let (color, text) = match &snapshot.status {
                             FolderStatus::Ok => match snapshot.last_sync_ms {
@@ -1086,6 +1093,21 @@ impl App {
             }
         } else if no {
             self.confirm = None;
+        }
+    }
+
+    /// Opens the setting where a new team key goes: the admin's key change
+    /// for a server, otherwise the team key field.
+    fn open_key_renewal(&mut self) {
+        self.settings_open = true;
+        self.identity.saved = false;
+        if self.config.door.is_some() {
+            self.settings_tab = SettingsTab::Server;
+            self.door_ui.show_key_change();
+        } else {
+            self.settings_tab = SettingsTab::Settings;
+            self.identity.server = false;
+            self.identity.github = true;
         }
     }
 
@@ -1337,7 +1359,13 @@ fn apply_theme(ctx: &egui::Context, theme: ThemeChoice) {
 }
 
 /// The status bar when the app syncs with GitHub.
-fn remote_status_ui(ui: &mut egui::Ui, remote: &RemoteStatus) {
+/// Where GitHub lists a user's keys, to extend one or make a new one.
+const GITHUB_TOKENS_URL: &str = "https://github.com/settings/personal-access-tokens";
+
+/// The GitHub part of the status bar. Returns true when the user asks to
+/// renew the team key (`can_renew`: they hold the key, not only a login).
+fn remote_status_ui(ui: &mut egui::Ui, remote: &RemoteStatus, can_renew: bool) -> bool {
+    let mut renew = false;
     let (color, text) = match &remote.state {
         RemoteState::Starting => (
             ui.visuals().weak_text_color(),
@@ -1380,10 +1408,32 @@ fn remote_status_ui(ui: &mut egui::Ui, remote: &RemoteStatus) {
         ui.separator();
         ui.colored_label(ui.visuals().warn_fg_color, warning)
             .on_hover_text(t(
-                "Den som skapade teamnyckeln på GitHub kan förlänga den eller skapa en ny. En ny nyckel klistras in under Inställningar.",
-                "Whoever created the team key on GitHub can extend it or create a new one. A new key is pasted under Settings.",
+                "Den som skapade teamnyckeln på GitHub kan förlänga den eller skapa en ny.",
+                "Whoever created the team key on GitHub can extend it or create a new one.",
             ));
+        if can_renew {
+            renew = ui
+                .small_button(t("Förnya…", "Renew…"))
+                .on_hover_text(t(
+                    "Öppnar inställningen där den nya nyckeln klistras in",
+                    "Opens the setting where the new key is pasted",
+                ))
+                .clicked();
+            if ui
+                .link("GitHub")
+                .on_hover_text(t(
+                    "Öppnar dina nycklar på GitHub, där nyckeln förlängs eller en ny skapas",
+                    "Opens your keys on GitHub, where the key is extended or a new one made",
+                ))
+                .clicked()
+            {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(GITHUB_TOKENS_URL));
+            }
+        } else {
+            ui.weak(t("Säg till lagets admin.", "Tell the team's admin."));
+        }
     }
+    renew
 }
 
 /// Days before the team key expires that the warning starts showing.
@@ -1720,6 +1770,31 @@ mod tests {
         r.deadline = "2026-11-10".to_string();
         r.status = Status::Done;
         assert!(!is_due_soon(&r, today));
+    }
+
+    #[test]
+    fn renewing_the_key_opens_the_right_setting() {
+        let (shared, local) = (TempDir::new(), TempDir::new());
+        let ctx = egui::Context::default();
+        let (mut app, _, _) = app_with_data(&shared, &local, &ctx);
+        // A pasted team key: the team key field.
+        app.identity.server = true;
+        app.open_key_renewal();
+        assert!(app.settings_open);
+        assert_eq!(app.settings_tab, SettingsTab::Settings);
+        assert!(!app.identity.server && app.identity.github);
+        frame(&ctx, &mut app);
+        // Logged in to a server: the admin's key change.
+        app.settings_open = false;
+        app.config.door = Some(crate::config::DoorInfo {
+            door: "lag/simq-door".to_string(),
+            server_name: "Lag".to_string(),
+            email: "admin@lag.se".to_string(),
+            role: crate::door::Role::Admin,
+        });
+        app.open_key_renewal();
+        assert_eq!(app.settings_tab, SettingsTab::Server);
+        frame(&ctx, &mut app);
     }
 
     #[test]

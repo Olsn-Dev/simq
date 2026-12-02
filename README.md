@@ -241,7 +241,7 @@ Uploaded files that belonged only to deleted requests can be removed under **Set
 
 Under **Settings → Diagnostics** you can see the number of events, the last sync, how many changes are waiting to be sent, files that could not be read and events that were rejected. The **Rebuild cache** button empties the app's local database and reads everything again. It is harmless: the database is only a copy.
 
-Two weeks before the team key expires, the status bar says so. If you see "GitHub denied access", the team key has probably expired. Ask whoever set up the repository for a new one and paste it under Settings.
+Two weeks before the team key expires, the status bar says so, with **Renew…**, which opens the setting where the new key goes, and a link to your keys on GitHub. On a server only the admin renews the key. If you see "GitHub denied access", the team key has probably expired. Ask whoever set up the repository for a new one and paste it under Settings.
 
 On macOS and Windows the team key is kept in the Keychain or the Credential Manager, not in the settings file. On macOS, after an update, the Keychain may ask once whether SimQ may read it: click **Always Allow**.
 

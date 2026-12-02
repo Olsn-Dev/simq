@@ -63,6 +63,20 @@ pub(super) struct DoorUi {
     key_change_due: bool,
 }
 
+impl DoorUi {
+    /// Points the admin at the key change (the key is about to expire).
+    pub(super) fn show_key_change(&mut self) {
+        self.key_change_due = true;
+        self.admin_message = Some(
+            t(
+                "Teamnyckeln går snart ut. Skapa en ny på GitHub och klistra in den under Byt teamnyckel nedan.",
+                "The team key expires soon. Create a new one on GitHub and paste it under Change the team key below.",
+            )
+            .to_string(),
+        );
+    }
+}
+
 /// The servers listed in the app's own (public) repository.
 const SERVER_LIST: &str = "servers.json";
 
