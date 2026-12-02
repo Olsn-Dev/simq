@@ -11,11 +11,13 @@
 //! - `export` – CSV export and statistics
 //! - `news`   – "new in this version", shown once after an update
 //! - `ui`     – the egui user interface, the same in the desktop and the web app
+//! - `door`   – logging in to a server: the team key in locked boxes
 //! - `fsx`    – file operations: the real disk, or memory in the browser
 //! - `web`    – the web app: GitHub over fetch, storage in the browser
 
 pub mod blobs;
 pub mod config;
+pub mod door;
 pub mod export;
 pub mod fsx;
 pub mod github;

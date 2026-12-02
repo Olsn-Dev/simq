@@ -80,7 +80,7 @@ enum Body {
 async fn fetch(
     method: &str,
     url: &str,
-    token: &str,
+    token: Option<&str>,
     accept: &str,
     etag: Option<&str>,
     body: Body,
@@ -94,7 +94,9 @@ async fn fetch(
             .set(name, value)
             .map_err(|e| RemoteError::Other(js_text(e)))
     };
-    set("Authorization", &format!("Bearer {token}"))?;
+    if let Some(token) = token {
+        set("Authorization", &format!("Bearer {token}"))?;
+    }
     set("Accept", accept)?;
     set("X-GitHub-Api-Version", "2022-11-28")?;
     if let Some(etag) = etag {
@@ -136,6 +138,22 @@ async fn fetch(
     })
 }
 
+/// One request for the door (`crate::door::store`): (status, body).
+pub(crate) async fn send(
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    accept: &str,
+    body: Option<String>,
+) -> Result<(u16, Vec<u8>), RemoteError> {
+    let body = match body {
+        Some(text) => Body::Json(text),
+        None => Body::None,
+    };
+    let reply = fetch(method, url, token, accept, None, body).await?;
+    Ok((reply.status, reply.body))
+}
+
 fn ok(reply: Reply) -> Result<Reply, RemoteError> {
     if (200..300).contains(&reply.status) {
         Ok(reply)
@@ -151,7 +169,7 @@ pub async fn check(repo: &str, token: &str) -> Result<String, RemoteError> {
     let reply = ok(fetch(
         "GET",
         &url,
-        token,
+        Some(token),
         "application/vnd.github+json",
         None,
         Body::None,
@@ -207,7 +225,7 @@ impl WebGithub {
     }
 
     async fn get(&self, url: &str, accept: &str) -> Result<Reply, RemoteError> {
-        fetch("GET", url, &self.token, accept, None, Body::None).await
+        fetch("GET", url, Some(&self.token), accept, None, Body::None).await
     }
 
     /// The paths of all files in the repository, unless nothing has changed since `etag`.
@@ -221,7 +239,7 @@ impl WebGithub {
         let reply = fetch(
             "GET",
             &url,
-            &self.token,
+            Some(&self.token),
             "application/vnd.github+json",
             etag,
             Body::None,
@@ -322,7 +340,7 @@ impl WebGithub {
         let reply = ok(fetch(
             "POST",
             &url,
-            &self.token,
+            Some(&self.token),
             "application/json",
             None,
             Body::Json(body),
@@ -372,7 +390,7 @@ impl WebGithub {
         ok(fetch(
             "PUT",
             &url,
-            &self.token,
+            Some(&self.token),
             "application/vnd.github+json",
             None,
             Body::Json(body.to_string()),
@@ -412,7 +430,7 @@ impl WebGithub {
         let reply = fetch(
             "POST",
             &url,
-            &self.token,
+            Some(&self.token),
             accept,
             None,
             Body::Json(body.to_string()),
@@ -468,7 +486,7 @@ impl WebGithub {
         let reply = fetch(
             "DELETE",
             &url,
-            &self.token,
+            Some(&self.token),
             "application/vnd.github+json",
             None,
             Body::None,
