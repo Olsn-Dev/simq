@@ -14,7 +14,7 @@ Where SimQ stands, what is being checked right now, and what comes next.
 | Logging in to a server | ✅ Done | E-mail and password, the admin lets members in; Uppsala Formula Student is live |
 | Checking in real use | 🔄 In progress | First members joining, a full day on the web, every release file |
 | Files in the web app | 📋 Planned | Needs files stored where a web page can reach them |
-| Logging in, the next steps | 📋 Planned | "Remember me", changing password, noticing a new key |
+| Logging in, the next steps | 📋 Planned | Logging out, "Remember me", changing password, noticing a new key |
 | A car drawing of your own | 📋 Planned | Today every team has the same drawing |
 | Signed app | 📋 Planned | Removes the warnings at first start; costs money |
 
@@ -73,6 +73,7 @@ Built and released, now being checked in real use.
 
 ### Logging in
 
+- [ ] **Log out.** A clear *Log out* button for anyone logged in to a server, in the program as well as on the web: it forgets the key on that computer and goes back to the login screen, so someone else can log in. Today the web app can only sign out of everything in the browser, and the program has no way to log out at all.
 - [ ] **"Remember me" on the web.** Choose whether the browser keeps you logged in, or asks for the password every visit (better on shared computers).
 - [ ] **Change your password** without asking to join again.
 - [ ] **Notice a new team key.** After the admin changes the key, offer "log in again" instead of a sync error.

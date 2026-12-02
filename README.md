@@ -33,7 +33,7 @@
 
 | ✅ Done | 🔄 In progress | 📋 Planned |
 |---|---|---|
-| Queue, overview and statistics | First members joining the server | "Remember me" and changing password |
+| Queue, overview and statistics | First members joining the server | Logging out, "Remember me", changing password |
 | Program for Windows, macOS, Linux | A full day on the web app | Uploaded files in the web app |
 | Web app | Every release file installed once | A car drawing of your own |
 | Logging in to a server | Updating in the app, end to end | A signed app |
