@@ -56,6 +56,31 @@ pub struct Config {
     /// in `github.token` as usual.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub token_in_keychain: bool,
+    /// Set when the user logged in to a server (see `crate::door`) instead
+    /// of pasting a team key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub door: Option<DoorInfo>,
+}
+
+/// Which server the user is logged in to, and as whom.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoorInfo {
+    /// The public door repository, `owner/repo`.
+    pub door: String,
+    pub server_name: String,
+    pub email: String,
+    pub role: crate::door::Role,
+}
+
+impl DoorInfo {
+    pub fn of(session: &crate::door::Session) -> DoorInfo {
+        DoorInfo {
+            door: session.door.clone(),
+            server_name: session.server_name.clone(),
+            email: session.email.clone(),
+            role: session.role,
+        }
+    }
 }
 
 impl Config {
@@ -71,6 +96,7 @@ impl Config {
             client_id: Uuid::new_v4(),
             last_seen_version: None,
             token_in_keychain: false,
+            door: None,
         }
     }
 

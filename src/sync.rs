@@ -887,11 +887,16 @@ pub enum Source {
     TeamKey(String),
     /// Keep what is already configured (only the name changes).
     Keep,
+    /// Logged in to a server: the team key from the member's box.
+    Login(Box<crate::door::Session>),
     /// A team key that has already been checked with GitHub (the web app
-    /// checks it asynchronously before passing it on).
-    Checked(GithubConfig),
+    /// checks it asynchronously before passing it on), and the server if
+    /// it came from a login.
+    Checked(GithubConfig, Option<config::DoorInfo>),
 }
 
+// Events are few, so the size of the configuration in one of them does not matter.
+#[allow(clippy::large_enum_variant)]
 pub enum Event {
     SubmitDone {
         token: u64,
@@ -958,8 +963,16 @@ pub(crate) fn pump() {
             Cmd::Configure {
                 token,
                 display_name,
-                source: Source::TeamKey(key),
+                source: source @ (Source::TeamKey(_) | Source::Login(_)),
             } => {
+                let (key, door) = match source {
+                    Source::Login(session) => (
+                        session.team_key.clone(),
+                        Some(config::DoorInfo::of(&session)),
+                    ),
+                    Source::TeamKey(key) => (key, None),
+                    _ => unreachable!(),
+                };
                 let tx = worker.tx.clone();
                 let events = worker.events.clone();
                 wasm_bindgen_futures::spawn_local(async move {
@@ -979,7 +992,7 @@ pub(crate) fn pump() {
                             let _ = tx.send(Cmd::Configure {
                                 token,
                                 display_name,
-                                source: Source::Checked(config),
+                                source: Source::Checked(config, door),
                             });
                         }
                         Err(text) => {
@@ -1303,6 +1316,17 @@ impl Worker {
         }
         let mut config = self.config.clone();
         config.display_name = display_name.clone();
+        // Which server the user is logged in to: set by a login, cleared by a
+        // team key or a folder, kept otherwise.
+        let (source, door) = match source {
+            Source::Login(session) => (
+                Source::TeamKey(session.team_key.clone()),
+                Some(Some(config::DoorInfo::of(&session))),
+            ),
+            Source::Checked(github, door) => (Source::Checked(github, door.clone()), Some(door)),
+            Source::Keep => (Source::Keep, None),
+            other => (other, Some(None)),
+        };
         let folder = match source {
             Source::Folder(folder) => {
                 match ops::ensure_layout(&folder) {
@@ -1343,7 +1367,8 @@ impl Worker {
                 )
                 .to_string())
             }
-            Source::Checked(github) => {
+            Source::Login(_) => unreachable!("turned into a team key above"),
+            Source::Checked(github, _) => {
                 let folder = self.paths.mirror_folder(&github.repo);
                 crate::fsx::create_dir_all(&folder).map_err(|e| e.to_string())?;
                 config.github = Some(github);
@@ -1358,6 +1383,9 @@ impl Worker {
                 .to_string()
             })?,
         };
+        if let Some(door) = door {
+            config.door = door;
+        }
         config::save(&self.paths, &config).map_err(|e| e.to_string())?;
         self.client
             .set_identity(display_name, folder)

@@ -23,7 +23,7 @@ pub mod store;
 use serde::{Deserialize, Serialize};
 
 use crate::github::{parse_team_key, RemoteError};
-use crate::i18n::{is_en, t};
+use crate::i18n::t;
 use crypto::{Kdf, Locked, Sealed};
 
 pub const SERVER_FILE: &str = "simq-door.json";
@@ -462,12 +462,12 @@ pub async fn change_key<S: store::DoorStore>(
     Ok(changed)
 }
 
-/// "Anna (anna@lag.se)", for lists.
+/// "Anna (anna@lag.se) · admin", for lists.
 pub fn describe(member: &MemberView) -> String {
-    let role = match (member.role, is_en()) {
-        (Role::Admin, true) => " · admin",
-        (Role::Admin, false) => " · admin",
-        _ => "",
+    let role = if member.role == Role::Admin {
+        " · admin"
+    } else {
+        ""
     };
     if member.email.is_empty() {
         format!("{}{role}", member.name)

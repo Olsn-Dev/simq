@@ -9,7 +9,9 @@ allows calls from web pages (CORS), like api.github.com does.
     SIMQ_API_BASE=http://localhost:8787 trunk serve
 
 Then use the team key  team/simq-data:mock_token_123  in the app. Any token of
-at least ten characters is accepted, except one containing "denied".
+at least ten characters is accepted, except one containing "denied". Reading
+files works without a token too, as for a public repository (the door of a
+server, see src/door).
 """
 import base64
 import hashlib
@@ -22,7 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
 BASE = f"http://localhost:{PORT}"
 
-FILES = {}      # path -> bytes
+FILES = {}      # (repo, path) -> bytes
 VERSION = [0]   # bumps on every change, used as the tree's ETag
 RELEASES = {}   # tag -> {"id", "assets": {name: {"id", "bytes"}}}
 ASSETS = {}     # asset id -> (tag, name)
@@ -62,8 +64,10 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(length) if length else b""
 
-    def authorised(self):
+    def authorised(self, anonymous_ok=False):
         auth = self.headers.get("Authorization", "")
+        if not auth and anonymous_ok:
+            return True
         token = auth.removeprefix("Bearer ")
         if len(token) < 10 or "denied" in token:
             self.reply(401, {"message": "Bad credentials"})
@@ -78,28 +82,38 @@ class Handler(BaseHTTPRequestHandler):
         return url.path, parse_qs(url.query)
 
     def do_GET(self):
-        if not self.authorised():
+        if not self.authorised(anonymous_ok=True):
             return
         path, query = self.route()
         m = re.fullmatch(r"/repos/([^/]+)/([^/]+)", path)
         if m:
             return self.reply(200, {"default_branch": "main", "permissions": {"push": True}})
-        m = re.fullmatch(r"/repos/[^/]+/[^/]+/git/trees/([^/]+)", path)
+        m = re.fullmatch(r"/repos/([^/]+/[^/]+)/git/trees/([^/]+)", path)
         if m:
-            if not FILES:
+            repo = m.group(1)
+            files = {p: b for (r, p), b in FILES.items() if r == repo}
+            if not files:
                 return self.reply(409, {"message": "Git Repository is empty."})
             etag = f'"v{VERSION[0]}"'
             if self.headers.get("If-None-Match") == etag:
                 return self.reply(304)
             tree = [{"path": p, "type": "blob", "size": len(b), "sha": hashlib.sha1(b).hexdigest()}
-                    for p, b in sorted(FILES.items())]
+                    for p, b in sorted(files.items())]
             return self.reply(200, {"tree": tree, "truncated": False}, extra={"ETag": etag})
-        m = re.fullmatch(r"/repos/[^/]+/[^/]+/contents/(.+)", path)
+        m = re.fullmatch(r"/repos/([^/]+/[^/]+)/contents/(.+)", path)
         if m:
-            name = unquote(m.group(1))
-            if name not in FILES:
-                return self.reply(404, {"message": "Not Found"})
-            return self.reply(200, FILES[name], "application/octet-stream")
+            repo, name = m.group(1), unquote(m.group(2))
+            raw = "raw" in self.headers.get("Accept", "")
+            if (repo, name) in FILES:
+                data = FILES[(repo, name)]
+                if raw:
+                    return self.reply(200, data, "application/octet-stream")
+                return self.reply(200, {"type": "file", "path": name, "sha": hashlib.sha1(data).hexdigest()})
+            children = [p for (r, p) in FILES if r == repo and p.startswith(name + "/") and "/" not in p[len(name) + 1:]]
+            if children and not raw:
+                return self.reply(200, [{"type": "file", "path": p, "name": p.rsplit("/", 1)[1],
+                                         "sha": hashlib.sha1(FILES[(repo, p)]).hexdigest()} for p in sorted(children)])
+            return self.reply(404, {"message": "Not Found"})
         m = re.fullmatch(r"/repos/[^/]+/[^/]+/releases/tags/(.+)", path)
         if m:
             release = RELEASES.get(m.group(1))
@@ -133,16 +147,16 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorised():
             return
         path, _ = self.route()
-        m = re.fullmatch(r"/repos/[^/]+/[^/]+/contents/(.+)", path)
+        m = re.fullmatch(r"/repos/([^/]+/[^/]+)/contents/(.+)", path)
         if not m:
             return self.reply(404, {"message": "Not Found"})
-        name = unquote(m.group(1))
+        key = (m.group(1), unquote(m.group(2)))
         payload = json.loads(self.body() or b"{}")
-        if name in FILES:
-            return self.reply(422, {"message": "sha wasn't supplied"})
-        FILES[name] = base64.b64decode(payload.get("content", ""))
+        if key in FILES and payload.get("sha") != hashlib.sha1(FILES[key]).hexdigest():
+            return self.reply(422 if "sha" not in payload else 409, {"message": "sha wasn't supplied"})
+        FILES[key] = base64.b64decode(payload.get("content", ""))
         VERSION[0] += 1
-        self.reply(201, {"content": {"path": name}})
+        self.reply(201, {"content": {"path": key[1]}})
 
     def do_POST(self):
         if not self.authorised():
@@ -151,9 +165,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/graphql":
             payload = json.loads(self.body() or b"{}")
             repository = {}
+            owner_name = re.search(r'repository\(owner: "([^"]+)", name: "([^"]+)"\)', payload.get("query", ""))
+            repo = "/".join(owner_name.groups()) if owner_name else ""
             for alias, expression in re.findall(r'(f\d+): object\(expression: "([^"]+)"\)', payload.get("query", "")):
                 name = expression.split(":", 1)[1]
-                data = FILES.get(name)
+                data = FILES.get((repo, name))
                 repository[alias] = None if data is None else {
                     "text": data.decode("utf-8", "replace"), "byteSize": len(data), "isBinary": False}
             return self.reply(200, {"data": {"repository": repository}})
@@ -179,9 +195,18 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404, {"message": "Not Found"})
 
     def do_DELETE(self):
+        self.body()  # read it, so the connection stays in step
         if not self.authorised():
             return
         path, _ = self.route()
+        m = re.fullmatch(r"/repos/([^/]+/[^/]+)/contents/(.+)", path)
+        if m:
+            key = (m.group(1), unquote(m.group(2)))
+            if key not in FILES:
+                return self.reply(404, {"message": "Not Found"})
+            del FILES[key]
+            VERSION[0] += 1
+            return self.reply(200, {"commit": {}})
         m = re.fullmatch(r"/repos/[^/]+/[^/]+/releases/assets/(\d+)", path)
         if m and int(m.group(1)) in ASSETS:
             tag, name = ASSETS.pop(int(m.group(1)))

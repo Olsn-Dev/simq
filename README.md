@@ -26,13 +26,14 @@
 - **In the browser too.** A web version on GitHub Pages works against the same GitHub repository, with nothing to install.
 - **Small and self-contained** for Windows, macOS and Linux: a single program on Windows, a disk image on macOS, a package or AppImage on Linux.
 
-**Contents:** [How it works](#how-it-works) · [The overview](#the-overview) · [Get started with GitHub](#get-started-with-github) · [Shared folder](#get-started-with-a-shared-folder-alternative) · [Download](#download-and-start) · [Web app](#the-web-app) · [Updating](#updating) · [Good to know](#good-to-know) · [For developers](#for-developers)
+**Contents:** [How it works](#how-it-works) · [The overview](#the-overview) · [Get started with GitHub](#get-started-with-github) · [Shared folder](#get-started-with-a-shared-folder-alternative) · [Download](#download-and-start) · [Servers](#servers-and-logging-in) · [Web app](#the-web-app) · [Updating](#updating) · [Good to know](#good-to-know) · [For developers](#for-developers)
 
 SimQ does not run any simulations. You do the actual work as usual in Ansys, SolidWorks, Fusion or whatever you use. SimQ is only the queue and the notice board.
 
 There is no server of its own. The app on your computer syncs with everyone else's in one of two ways:
 
-- **GitHub (recommended):** a private GitHub repository and a shared team key. Team members only need the app and the key.
+- **A server (recommended):** the team's GitHub repository behind a login. Members choose the server and log in with e-mail and password; the admin lets them in. See [Servers and logging in](#servers-and-logging-in).
+- **GitHub with a team key:** a private GitHub repository and a shared team key. Team members only need the app and the key.
 - **Shared folder:** an ordinary folder synced by, for example, Google Drive for desktop.
 
 ## How it works
@@ -143,6 +144,32 @@ If it still does not work on macOS you can remove the quarantine flag in Termina
 ```bash
 xattr -dr com.apple.quarantine /Applications/SimQ.app
 ```
+
+## Servers and logging in
+
+A server is the team's GitHub repository with a login in front of it. It still syncs through GitHub exactly as before; the difference is that members never handle the team key. Each one logs in with their own e-mail and password, and the admin decides who gets in.
+
+**How it works.** Next to the private data repository the team has a small *public* "door" repository. It holds the server's name and one locked box per member. Each box contains the team key, locked so that only that member's password opens it (Argon2id and X25519, with XChaCha20-Poly1305). The admin locks a box without ever seeing the password. Names and e-mail addresses are locked with a key made from the team key, and the files are named by a hash, so the public repository shows no names, addresses or keys: only locked boxes. Logging in fetches your box, opens it with your password and then syncs with the key inside, in the program and in the web app alike.
+
+**Create a server (admin).**
+1. Connect the app with the team key as usual.
+2. Create an empty, **public** repository on GitHub for the door, for example `team/simq-door`.
+3. Give the team key write access to it as well (fine-grained token: add the repository, Contents: Read and write).
+4. In the app: **Settings → Server**. Enter the server's name, the door repository, and your own name, e-mail and password. You become the admin.
+5. To make the server easy to find, add it to [`servers.json`](servers.json) in this repository with a pull request: `{"name": "Team Racing", "door": "team/simq-door"}`. Members can also type the door repository by hand.
+
+**Join (member).**
+1. Start the app and choose **Server**, the server, and **Ask to join**.
+2. Enter name, e-mail and a password (at least 12 characters; three or four words work well) and click **Make a request**.
+3. Send the code that appears to the admin, for example in the team's chat. It holds no password.
+4. When the admin has let you in, choose **Log in** with the same e-mail and password.
+
+**Let in, remove, change the key (admin).** Under **Settings → Server**: paste a request code and click **Let in**; remove a member from the list. Someone who has been a member has had the team key, so after removing someone create a new key on GitHub (with access to both repositories), paste it under **Change the team key** and delete the old one on GitHub. The app puts the new key in every remaining member's box, and everyone's app picks it up the next time they log in.
+
+**Good to know.**
+- Use a long password. The boxes are public, so a weak password could be guessed offline; every guess is made slow on purpose, which is why logging in takes a moment.
+- A forgotten password cannot be recovered: ask to join again and the admin lets you in again.
+- Under the surface everyone still uses the same team key. The login decides who *gets* it, and someone technical who has logged in could copy it; that is why the key is changed when someone leaves.
 
 ## The web app
 
@@ -285,7 +312,7 @@ Keep the app's source code in a different repository from the team's data, and n
 - The web app runs the same code in the browser (`wasm32`). What the browser lacks is replaced: `fsx` keeps the folder in memory instead of on disk, `store_web.rs` keeps the cache in memory instead of SQLite, and `web/` talks to GitHub with `fetch` (events many at a time through GraphQL) and keeps the events in the browser's local storage between visits.
 - Everything coming from outside is treated as untrusted input: files over 64 KiB, broken JSON, unknown fields and files with the wrong name or path are ignored. Only `http://` and `https://` links can be clicked.
 
-The code is in `src/`: `model` (types), `hlc` (clock), `ops` (file format), `replay` (state machine), `store` (cache), `sync` (folder reading and background thread), `github` (sync with a repository), `blobs` (uploaded files), `export` (CSV and statistics), `config`, `i18n` (Swedish/English), `theme` (look and feel), `update` (in-app update), `news` ("new in this version"), `fsx` (files on disk or in memory), `web` (the web app) and `ui` (with `ui/queue`, `ui/forms`, `ui/settings`, `ui/overview` and `ui/car` for the car, and `ui/stats`).
+The code is in `src/`: `model` (types), `hlc` (clock), `ops` (file format), `replay` (state machine), `store` (cache), `sync` (folder reading and background thread), `github` (sync with a repository), `blobs` (uploaded files), `export` (CSV and statistics), `config`, `i18n` (Swedish/English), `theme` (look and feel), `update` (in-app update), `news` ("new in this version"), `door` (servers and logging in), `fsx` (files on disk or in memory), `web` (the web app) and `ui` (with `ui/queue`, `ui/forms`, `ui/settings`, `ui/overview` and `ui/car` for the car, and `ui/stats`).
 
 ## Licence
 

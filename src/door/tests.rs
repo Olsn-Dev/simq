@@ -135,3 +135,44 @@ fn a_box_moved_to_another_member_does_not_open() {
     );
     assert!(run(login(&door, DOOR, "mallory@lag.se", "mallorys långa lösen")).is_err());
 }
+
+/// Prints a join code, for trying the app by hand:
+/// `SIMQ_DOOR=… SIMQ_NAME=… SIMQ_EMAIL=… SIMQ_PASSWORD=… cargo test --release print_join_code -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn print_join_code() {
+    let var = |name: &str| std::env::var(name).unwrap_or_default();
+    let request = make_join_request(
+        &var("SIMQ_DOOR"),
+        &var("SIMQ_NAME"),
+        &var("SIMQ_EMAIL"),
+        &var("SIMQ_PASSWORD"),
+    )
+    .unwrap();
+    println!("CODE {}", request.to_code());
+}
+
+/// Lets a join request in, for trying the app by hand against a test API:
+/// `SIMQ_API_BASE=http://localhost:8787 SIMQ_DOOR=… SIMQ_KEY=… SIMQ_CODE=… cargo test approve_by_hand -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn approve_by_hand() {
+    let var = |name: &str| std::env::var(name).unwrap_or_default();
+    let key = var("SIMQ_KEY");
+    let store = super::store::GithubDoor {
+        repo: var("SIMQ_DOOR"),
+        token: key.split_once(':').map(|(_, t)| t.to_string()),
+    };
+    let member = run(approve(
+        &store,
+        &var("SIMQ_DOOR"),
+        &key,
+        &var("SIMQ_CODE"),
+        1,
+    ))
+    .unwrap();
+    println!("APPROVED {}", member.name);
+    for m in run(members(&store, &var("SIMQ_DOOR"), &key)).unwrap() {
+        println!("MEMBER {}", describe(&m));
+    }
+}

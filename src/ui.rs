@@ -15,12 +15,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod car;
+mod door_ui;
 mod forms;
 mod overview;
 mod queue;
 mod settings;
 mod stats;
 
+use door_ui::*;
 use forms::*;
 use queue::*;
 use settings::*;
@@ -167,6 +169,7 @@ pub struct App {
     pending: Option<u64>,
     identity: IdentityForm,
     identity_pending: Option<u64>,
+    door_ui: DoorUi,
     settings_open: bool,
     settings_tab: SettingsTab,
     picker: Option<Receiver<Option<PathBuf>>>,
@@ -217,6 +220,8 @@ impl App {
             folder: config.sync_folder.clone(),
             // GitHub is the default until a shared folder has been chosen.
             github: config.github.is_some() || config.sync_folder.is_none(),
+            // A new user logs in to a server, unless a team key came with the app.
+            server: config.door.is_some() || (!config.is_complete() && bundled_key.is_none()),
             team_key: bundled_key.unwrap_or_default(),
             error: None,
             saved: false,
@@ -248,6 +253,7 @@ impl App {
             form_error: None,
             pending: None,
             identity,
+            door_ui: DoorUi::default(),
             identity_pending: None,
             settings_open: false,
             settings_tab: SettingsTab::Settings,
@@ -554,6 +560,7 @@ impl App {
         }
         self.snapshot = self.handle.snapshot();
         self.poll_downloads(ctx);
+        self.poll_door();
 
         if let Some(rx) = &self.exporting {
             match rx.try_recv() {
@@ -1523,6 +1530,7 @@ mod tests {
         let config = Config {
             last_seen_version: None,
             token_in_keychain: false,
+            door: None,
             sync_folder: Some(shared.path().to_path_buf()),
             github: None,
             display_name: "Anna".to_string(),

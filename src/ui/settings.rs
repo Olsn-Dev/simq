@@ -5,6 +5,8 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SettingsTab {
     Settings,
+    /// The server the user logs in to: create one, or the admin's tools.
+    Server,
     Diagnostics,
 }
 
@@ -14,6 +16,8 @@ pub(super) struct IdentityForm {
     pub(super) folder: Option<PathBuf>,
     /// True = sync via GitHub with a team key, false = shared folder.
     pub(super) github: bool,
+    /// True = log in to a server with e-mail and password (it syncs via GitHub).
+    pub(super) server: bool,
     pub(super) team_key: String,
     pub(super) error: Option<String>,
     pub(super) saved: bool,
@@ -340,6 +344,55 @@ impl App {
         });
         ui.add_space(10.0);
 
+        // How to connect: log in to a server, paste a team key, or (not on
+        // the web, which cannot reach a folder) a shared folder.
+        ui.label(RichText::new(t("Anslut via", "Connect via")).strong());
+        ui.horizontal(|ui| {
+            if ui
+                .selectable_label(self.identity.server, t("Server", "Server"))
+                .on_hover_text(t(
+                    "Logga in med mejl och lösenord. Synkar via lagets GitHub-repo.",
+                    "Log in with e-mail and password. Syncs through the team's GitHub repository.",
+                ))
+                .clicked()
+            {
+                self.identity.server = true;
+                self.identity.saved = false;
+            }
+            if ui
+                .selectable_label(
+                    !self.identity.server && self.identity.github,
+                    t("Teamnyckel", "Team key"),
+                )
+                .clicked()
+            {
+                self.identity.server = false;
+                self.identity.github = true;
+                self.identity.saved = false;
+            }
+            if !cfg!(target_arch = "wasm32")
+                && ui
+                    .selectable_label(
+                        !self.identity.server && !self.identity.github,
+                        t("Delad mapp", "Shared folder"),
+                    )
+                    .clicked()
+            {
+                self.identity.server = false;
+                self.identity.github = false;
+                self.identity.saved = false;
+            }
+        });
+        if cfg!(target_arch = "wasm32") {
+            self.identity.github = true;
+        }
+        ui.add_space(6.0);
+        if self.identity.server {
+            // The name comes from the server, and the server part has its own buttons.
+            self.door_login_ui(ui);
+            return false;
+        }
+
         ui.label(RichText::new(t("Visningsnamn", "Display name")).strong());
         ui.add(
             egui::TextEdit::singleline(&mut self.identity.name)
@@ -352,32 +405,6 @@ impl App {
             "The name is shown to the team as requester and assignee.",
         ));
         ui.add_space(10.0);
-
-        // A web page cannot reach a folder on the computer: only GitHub there.
-        if cfg!(target_arch = "wasm32") {
-            self.identity.github = true;
-        } else {
-            ui.label(RichText::new(t("Synka via", "Sync via")).strong());
-        }
-        if !cfg!(target_arch = "wasm32") {
-            ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(self.identity.github, "GitHub")
-                    .clicked()
-                {
-                    self.identity.github = true;
-                    self.identity.saved = false;
-                }
-                if ui
-                    .selectable_label(!self.identity.github, t("Delad mapp", "Shared folder"))
-                    .clicked()
-                {
-                    self.identity.github = false;
-                    self.identity.saved = false;
-                }
-            });
-        }
-        ui.add_space(6.0);
 
         if self.identity.github {
             ui.label(RichText::new(t("Teamnyckel", "Team key")).strong());
@@ -540,6 +567,13 @@ impl App {
                         SettingsTab::Settings,
                         t("Inställningar", "Settings"),
                     );
+                    if self.config.github.is_some() {
+                        ui.selectable_value(
+                            &mut self.settings_tab,
+                            SettingsTab::Server,
+                            t("Server", "Server"),
+                        );
+                    }
                     ui.selectable_value(
                         &mut self.settings_tab,
                         SettingsTab::Diagnostics,
@@ -559,6 +593,7 @@ impl App {
                             }
                             self.update_settings_ui(ui);
                         }
+                        SettingsTab::Server => self.door_admin_ui(ui),
                         SettingsTab::Diagnostics => self.diagnostics_ui(ui, &snapshot),
                     });
             });

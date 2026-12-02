@@ -7,6 +7,15 @@ use crate::update::parse_version;
 /// Only versions that have something worth telling the team are listed.
 const NOTES: &[(&str, &[(&str, &str)])] = &[
     (
+        "0.8.0",
+        &[
+            (
+                "Servrar: laget kan logga in med mejl och lösenord i stället för att dela teamnyckeln. Admin skapar servern under Inställningar → Server och släpper in medlemmar. Det synkar via GitHub precis som förut.",
+                "Servers: the team can log in with e-mail and password instead of sharing the team key. The admin creates the server under Settings → Server and lets members in. It syncs through GitHub just as before.",
+            ),
+        ],
+    ),
+    (
         "0.7.0",
         &[
             (

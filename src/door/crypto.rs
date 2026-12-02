@@ -353,7 +353,13 @@ mod tests {
     #[ignore]
     fn door_kdf_speed() {
         let started = std::time::Instant::now();
-        member_secret("korrekt häst batteri", "a@b.se", &random::<16>(), Kdf::DEFAULT).unwrap();
+        member_secret(
+            "korrekt häst batteri",
+            "a@b.se",
+            &random::<16>(),
+            Kdf::DEFAULT,
+        )
+        .unwrap();
         println!("Argon2id {:?}: {:?}", Kdf::DEFAULT, started.elapsed());
     }
 
