@@ -11,6 +11,9 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Olsn-Dev/simq/releases/latest"><img src="https://img.shields.io/github/v/release/Olsn-Dev/simq?label=version" alt="Latest version"></a>
+  <a href="https://olsn-dev.github.io/simq/"><img src="https://img.shields.io/badge/web%20app-open-c8102e" alt="Open the web app"></a>
+  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/roadmap-status-555" alt="Roadmap"></a>
   <a href="https://github.com/Olsn-Dev/simq/actions/workflows/release.yml"><img src="https://github.com/Olsn-Dev/simq/actions/workflows/release.yml/badge.svg" alt="Release"></a>
 </p>
 
@@ -25,6 +28,17 @@
 - **Swedish and English.** Each person chooses their own language. A new installation starts in the computer's language.
 - **In the browser too.** A web version on GitHub Pages works against the same GitHub repository, with nothing to install.
 - **Small and self-contained** for Windows, macOS and Linux: a single program on Windows, a disk image on macOS, a package or AppImage on Linux.
+
+## Status
+
+| ✅ Done | 🔄 In progress | 📋 Planned |
+|---|---|---|
+| Queue, overview and statistics | First members joining the server | "Remember me" and changing password |
+| Program for Windows, macOS, Linux | A full day on the web app | Uploaded files in the web app |
+| Web app | Every release file installed once | A car drawing of your own |
+| Logging in to a server | Updating in the app, end to end | A signed app |
+
+More in the **[roadmap](ROADMAP.md)**: what each version brought, what is being checked and what comes next.
 
 **Contents:** [How it works](#how-it-works) · [The overview](#the-overview) · [Get started with GitHub](#get-started-with-github) · [Shared folder](#get-started-with-a-shared-folder-alternative) · [Download](#download-and-start) · [Servers](#servers-and-logging-in) · [Web app](#the-web-app) · [Roadmap](ROADMAP.md) · [Updating](#updating) · [Good to know](#good-to-know) · [For developers](#for-developers)
 
