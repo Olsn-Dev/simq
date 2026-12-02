@@ -1,6 +1,6 @@
 [package]
 name = "simq"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "SimQ – a queue and tracker for simulation requests in a Formula Student team"
 license = "MIT"
@@ -26,9 +26,18 @@ anyhow = "1"
 sha2 = "0.10"
 web-time = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Logging in to a server: the team key is kept in locked boxes, one per
+# member, opened with the member's password (see src/door).
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+hkdf = "0.12"
+base64 = "0.22"
+rand_core = { version = "0.6", features = ["getrandom"] }
 
 # The desktop app: a local cache in SQLite, blocking HTTP and the OS folders.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "0.4"
 rusqlite = { version = "0.32", features = ["bundled"] }
 directories = "5"
 ureq = "2"
@@ -40,6 +49,7 @@ uuid = { version = "1", features = ["v4", "serde", "js"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
+getrandom = { version = "0.2", features = ["js"] }
 web-sys = { version = "0.3", features = [
     "Window", "Document", "Element", "HtmlCanvasElement", "HtmlElement", "HtmlAnchorElement",
     "Storage", "Location", "Navigator", "Headers", "Request", "RequestInit", "RequestMode",
@@ -73,3 +83,11 @@ assets = [
 opt-level = 3
 lto = "thin"
 strip = true
+
+# The password hashing is slow on purpose; unoptimized it would take many
+# seconds in a debug build and in `trunk serve`.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
